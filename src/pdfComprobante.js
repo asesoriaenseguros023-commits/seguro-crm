@@ -149,12 +149,13 @@ export function generarComprobante({ pago, inmueble, arrendatario, arrendador, n
   doc.setFontSize(9.5);
   doc.text("TOTAL", marginX, y);
   doc.setFontSize(15);
-  doc.text(fmtMoney(pago.valor), W - marginX, y, { align: "right" });
+  const totalPagadoNeto = (pago.valor || 0) - (pago.descuentos || []).reduce((t, d) => t + (Number(d.monto) || 0), 0);
+  doc.text(fmtMoney(totalPagadoNeto), W - marginX, y, { align: "right" });
   y += 6;
 
   doc.setFont("courier", "normal");
   doc.setFontSize(8.5);
-  const sonLineas = doc.splitTextToSize(`Son: ${montoEnLetras(pago.valor)}`, contentW);
+  const sonLineas = doc.splitTextToSize(`Son: ${montoEnLetras(totalPagadoNeto)}`, contentW);
   doc.text(sonLineas, marginX, y);
   y += sonLineas.length * 4.2 + 3;
 

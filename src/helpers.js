@@ -147,6 +147,11 @@ export const limpiarDescuentos = (lista) =>
     .filter((d) => d.monto > 0 && d.concepto)
     .slice(0, MAX_DESCUENTOS_PAGO);
 
+// Total de descuentos de un pago y lo que realmente quedó pagado (valor menos
+// descuentos). Los totales de Arriendos usan el neto.
+export const totalDescuentos = (p) => (p?.descuentos || []).reduce((t, d) => t + (Number(d.monto) || 0), 0);
+export const valorNeto = (p) => (p?.valor || 0) - totalDescuentos(p);
+
 export const toPagoRow = (f) => {
   const descuentos = limpiarDescuentos(f.descuentos);
   return {

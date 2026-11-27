@@ -1,7 +1,7 @@
 import { useState, useEffect } from "react";
 import { supabase } from "../supabase.js";
 import { S, BLUE } from "../constants.js";
-import { fmt, fmtDate, today, mapInmueble, toInmuebleRow, mapArrendatario, mapPago, toPagoRow, limpiarDescuentos, MAX_DESCUENTOS_PAGO, mapArrendador, toArrendadorRow, mapCuentaCobro, toCuentaCobroRow, mapHistorial, toHistorialRow } from "../helpers.js";
+import { fmt, fmtDate, today, mapInmueble, toInmuebleRow, mapArrendatario, mapPago, toPagoRow, limpiarDescuentos, MAX_DESCUENTOS_PAGO, totalDescuentos, valorNeto, mapArrendador, toArrendadorRow, mapCuentaCobro, toCuentaCobroRow, mapHistorial, toHistorialRow } from "../helpers.js";
 import { generarComprobante, generarCuentaCobro, generarDocumentoFinalizacion, siguienteNumeroComprobante, calcularEstadoCuentaCobro, METODOS_LABEL } from "../pdfComprobante.js";
 import Icon from "../components/Icon.jsx";
 import Modal from "../components/Modal.jsx";
@@ -284,7 +284,7 @@ const ArrendatariosTab = ({ arrendatarios, inmuebles, pagos, arrendadores, cuent
     if (!inm || !reactInicio || !reactFin) return;
     setReactivando(true);
     const { periodosAdeudados } = calcularEstadoCuentaCobro({ ...inm, fechaInicioArriendo: reactInicio }, reactivarItem.id, pagos, new Date(reactFin + "T00:00:00"));
-    const totalPagado = pagos.filter((p) => p.arrendatarioId === reactivarItem.id).reduce((x, p) => x + (p.valor || 0), 0);
+    const totalPagado = pagos.filter((p) => p.arrendatarioId === reactivarItem.id).reduce((x, p) => x + valorNeto(p), 0);
     await onReactivar({
       historialId: historialDe(reactivarItem.id)?.id || null,
       datos: {
@@ -353,7 +353,7 @@ const ArrendatariosTab = ({ arrendatarios, inmuebles, pagos, arrendadores, cuent
     if (!h) return;
     const inmueble = inmuebles.find((i) => i.id === h.inmuebleId) || { nombre: h.inmuebleNombre };
     const arrendador = arrendadores.find((ar) => ar.id === inmueble?.arrendadorId);
-    const totalPagado = pagos.filter((p) => p.arrendatarioId === a.id).reduce((s, p) => s + (p.valor || 0), 0);
+    const totalPagado = pagos.filter((p) => p.arrendatarioId === a.id).reduce((s, p) => s + valorNeto(p), 0);
     generarDocumentoFinalizacion({
       arrendatario: a, inmueble, arrendador,
       fechaInicio: h.fechaInicio, fechaFin: h.fechaFin, totalPagado,
@@ -372,7 +372,7 @@ const ArrendatariosTab = ({ arrendatarios, inmuebles, pagos, arrendadores, cuent
     setFinalizando(true);
     const fechaFinDate = new Date(fechaFinalizar + "T00:00:00");
     const { periodosAdeudados } = calcularEstadoCuentaCobro(inmueble, a.id, pagos, fechaFinDate);
-    const totalPagado = pagos.filter((p) => p.arrendatarioId === a.id).reduce((s, p) => s + (p.valor || 0), 0);
+    const totalPagado = pagos.filter((p) => p.arrendatarioId === a.id).reduce((s, p) => s + valorNeto(p), 0);
     const saldoFinal = periodosAdeudados.reduce((s, p) => s + p.valor, 0);
     const arrendador = arrendadores.find((ar) => ar.id === inmueble.arrendadorId);
     await onFinalizarArriendo({
@@ -569,7 +569,7 @@ const ArrendatariosTab = ({ arrendatarios, inmuebles, pagos, arrendadores, cuent
         const calculo = valido ? calcularEstadoCuentaCobro({ ...inm, fechaInicioArriendo: reactInicio }, reactivarItem.id, pagos, new Date(reactFin + "T00:00:00")) : null;
         const adeudados = calculo?.periodosAdeudados || [];
         const totalDeuda = adeudados.reduce((x, p) => x + p.valor, 0);
-        const totalPagado = pagos.filter((p) => p.arrendatarioId === reactivarItem.id).reduce((x, p) => x + (p.valor || 0), 0);
+        const totalPagado = pagos.filter((p) => p.arrendatarioId === reactivarItem.id).reduce((x, p) => x + valorNeto(p), 0);
         return (
           <Modal
             title={`Reactivar — ${reactivarItem.nombre}`}
@@ -1383,7 +1383,7 @@ const DashboardTab = ({ inmuebles, arrendatarios, pagos }) => {
   const periodoHasta = filtroDesde <= filtroHasta ? filtroHasta : filtroDesde;
   const recaudadoPeriodo = pagos
     .filter((p) => { const ym = (p.fechaPago || "").slice(0, 7); return ym && ym >= periodoDesde && ym <= periodoHasta; })
-    .reduce((s, p) => s + (p.valor || 0), 0);
+    .reduce((s, p) => s + valorNeto(p), 0);
   const labelPeriodo = periodoDesde === periodoHasta ? fmtMesAnio(periodoDesde) : `${fmtMesAnio(periodoDesde)} – ${fmtMesAnio(periodoHasta)}`;
   const esPeriodoPorDefecto = filtroDesde === mesEnCursoStr() && filtroHasta === mesEnCursoStr();
 
@@ -1409,7 +1409,7 @@ const DashboardTab = ({ inmuebles, arrendatarios, pagos }) => {
   const pagosFiltrados = pagos
     .filter((p) => !filtroArrendatario || p.arrendatarioId === filtroArrendatario)
     .sort((a, b) => b.fechaPago.localeCompare(a.fechaPago));
-  const totalFiltrado = pagosFiltrados.reduce((s, p) => s + (p.valor || 0), 0);
+  const totalFiltrado = pagosFiltrados.reduce((s, p) => s + valorNeto(p), 0);
   const LIMITE = 20;
 
   return (
@@ -1548,7 +1548,7 @@ const DashboardTab = ({ inmuebles, arrendatarios, pagos }) => {
             <div key={p.id} style={{ ...cardS, display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10 }}>
               <span style={{ fontSize: 12.5, color: BLUE.text }}>{fmtDate(p.periodoInicio)} – {fmtDate(p.periodoFin)}</span>
               <span style={{ fontWeight: 700, color: BLUE.primary, fontSize: 13, whiteSpace: "nowrap" }}>
-                {fmt(p.valor)} <span style={{ fontWeight: 400, color: "#9aa8c7", fontSize: 11.5 }}>· {fmtDate(p.fechaPago)}</span>
+                {fmt(valorNeto(p))} <span style={{ fontWeight: 400, color: "#9aa8c7", fontSize: 11.5 }}>· {fmtDate(p.fechaPago)}{totalDescuentos(p) > 0 ? ` · incl. desc. −${fmt(totalDescuentos(p))}` : ""}</span>
               </span>
             </div>
           ))}
@@ -1575,7 +1575,7 @@ const HistoricoTab = ({ historial, pagos }) => {
   const isMobile = useIsMobile();
   const [verPagos, setVerPagos] = useState(null);
   const pagosDe = (h) => pagos.filter((p) => p.arrendatarioId === h.arrendatarioId).sort((a, b) => a.periodoInicio.localeCompare(b.periodoInicio));
-  const totalPagadoDe = (h) => pagosDe(h).reduce((s, p) => s + (p.valor || 0), 0);
+  const totalPagadoDe = (h) => pagosDe(h).reduce((s, p) => s + valorNeto(p), 0);
 
   return (
     <div>
@@ -1650,7 +1650,10 @@ const HistoricoTab = ({ historial, pagos }) => {
                 <div style={{ fontSize: 13, color: BLUE.text }}>{fmtDate(p.periodoInicio)} – {fmtDate(p.periodoFin)}</div>
                 <div style={{ fontSize: 11, color: "#9aa8c7" }}>Pagado el {fmtDate(p.fechaPago)} · {METODOS_LABEL[p.metodo] || p.metodo}</div>
               </div>
-              <span style={{ fontWeight: 700, color: BLUE.primary }}>{fmt(p.valor)}</span>
+              <span style={{ fontWeight: 700, color: BLUE.primary, textAlign: "right" }}>
+                {fmt(valorNeto(p))}
+                {totalDescuentos(p) > 0 && <div style={{ fontSize: 11, fontWeight: 400, color: "#b45309" }}>incl. desc. −{fmt(totalDescuentos(p))}</div>}
+              </span>
             </div>
           ))}
           {pagosDe(verPagos).length === 0 && <div style={{ color: "#aaa", fontSize: 13, padding: 10 }}>Este arrendatario no tiene pagos registrados.</div>}
@@ -1711,15 +1714,19 @@ const CuadreAlejandroTab = ({ inmuebles, arrendatarios, pagos }) => {
     .filter((p) => idsCuadre.has(p.inmuebleId) && p.estado === "pagado" && enPeriodo(p.fechaPago))
     .sort((a, b) => b.fechaPago.localeCompare(a.fechaPago));
   const egresosPeriodo = egresos.filter((e) => enPeriodo(e.fecha)).sort((a, b) => b.fecha.localeCompare(a.fecha));
+  // Arriendos pagados = lo cobrado antes de descuentos; los descuentos de cada
+  // pago se restan aparte, así el subtotal disponible ya los incluye.
   const totalIngresos = pagosCuadre.reduce((s, p) => s + (p.valor || 0), 0);
+  const totalDesc = pagosCuadre.reduce((s, p) => s + totalDescuentos(p), 0);
   const totalEgresos = egresosPeriodo.reduce((s, e) => s + e.valor, 0);
-  const disponible = totalIngresos - totalEgresos;
+  const disponible = totalIngresos - totalDesc - totalEgresos;
 
   // Lista única en orden cronológico (los más antiguos primero), con el
   // saldo acumulado después de cada movimiento; el último saldo es el
   // subtotal disponible. A igual fecha, el ingreso va antes que el egreso.
   const ordenados = [
     ...pagosCuadre.map((p) => ({ key: "p" + p.id, fecha: p.fechaPago, orden: 0, detalle: `Arriendo ${nombreInm(p.inmuebleId)} · ${nombreArr(p.arrendatarioId)}`, sub: `Período ${fmtDate(p.periodoInicio)} a ${fmtDate(p.periodoFin)} · ${METODOS_LABEL[p.metodo] || p.metodo}`, ingreso: p.valor || 0, egreso: 0 })),
+    ...pagosCuadre.flatMap((p) => (p.descuentos || []).map((d, i) => ({ key: "d" + p.id + "-" + i, fecha: p.fechaPago, orden: 0.5, detalle: `Descuento · ${d.concepto}`, sub: `${nombreInm(p.inmuebleId)} · ${nombreArr(p.arrendatarioId)}`, ingreso: 0, egreso: Number(d.monto) || 0 }))),
     ...egresosPeriodo.map((e) => ({ key: "e" + e.id, fecha: e.fecha, orden: 1, detalle: e.concepto, sub: "Egreso", ingreso: 0, egreso: e.valor, egresoRef: e })),
   ]
     .sort((a, b) => a.fecha.localeCompare(b.fecha) || a.orden - b.orden);
@@ -1760,7 +1767,7 @@ const CuadreAlejandroTab = ({ inmuebles, arrendatarios, pagos }) => {
       <div style={S.pageHeader}>
         <div>
           <div style={S.pageTitle}>Cuadre Alejandro</div>
-          <div style={S.pageSub}>Arriendos pagados de Piso 1A y Piso 2A, menos egresos</div>
+          <div style={S.pageSub}>Arriendos pagados de Piso 1A y Piso 2A, menos descuentos y egresos</div>
         </div>
         <button style={S.btn("primary")} onClick={() => { setErrForm(""); setShowForm(true); }}>
           <Icon name="plus" size={14} /> Agregar egreso
@@ -1788,6 +1795,7 @@ const CuadreAlejandroTab = ({ inmuebles, arrendatarios, pagos }) => {
 
       <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginBottom: 18 }}>
         {tarjeta(`Arriendos pagados · ${labelPeriodo}`, totalIngresos, BLUE.primary)}
+        {tarjeta("Descuentos", totalDesc, "#b45309")}
         {tarjeta("Egresos", totalEgresos, "#dc2626")}
         {tarjeta("Subtotal disponible", disponible, disponible < 0 ? "#dc2626" : "#16a34a")}
       </div>
