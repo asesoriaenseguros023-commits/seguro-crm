@@ -135,19 +135,36 @@ export const mapPago = (r) => ({
   metodo: r.metodo || "efectivo",
   estado: r.estado || "pagado",
   numeroComprobante: r.numero_comprobante || "",
+  descuentos: Array.isArray(r.descuentos) ? r.descuentos : [],
 });
 
-export const toPagoRow = (f) => ({
-  inmueble_id: f.inmuebleId,
-  arrendatario_id: f.arrendatarioId,
-  fecha_pago: f.fechaPago,
-  periodo_inicio: f.periodoInicio,
-  periodo_fin: f.periodoFin,
-  valor: Number(f.valor) || 0,
-  valor_administracion: Number(f.valorAdministracion) || 0,
-  metodo: f.metodo,
-  estado: f.estado,
-});
+// Hasta 3 descuentos por pago, cada uno con monto y concepto. Las filas a
+// medio llenar o con monto 0 se descartan.
+export const MAX_DESCUENTOS_PAGO = 3;
+export const limpiarDescuentos = (lista) =>
+  (Array.isArray(lista) ? lista : [])
+    .map((d) => ({ monto: Number(d.monto) || 0, concepto: String(d.concepto || "").trim() }))
+    .filter((d) => d.monto > 0 && d.concepto)
+    .slice(0, MAX_DESCUENTOS_PAGO);
+
+export const toPagoRow = (f) => {
+  const descuentos = limpiarDescuentos(f.descuentos);
+  return {
+    inmueble_id: f.inmuebleId,
+    arrendatario_id: f.arrendatarioId,
+    fecha_pago: f.fechaPago,
+    periodo_inicio: f.periodoInicio,
+    periodo_fin: f.periodoFin,
+    valor: Number(f.valor) || 0,
+    valor_administracion: Number(f.valorAdministracion) || 0,
+    metodo: f.metodo,
+    estado: f.estado,
+    // La columna `descuentos` se envía solo si hay descuentos (o si el pago
+    // ya los tenía y se están quitando), para que registrar pagos sin
+    // descuento siga funcionando aunque el SQL no se haya corrido todavía.
+    ...(descuentos.length > 0 || f.conservarDescuentos ? { descuentos } : {}),
+  };
+};
 
 export const mapArrendador = (r) => ({
   id: r.id,

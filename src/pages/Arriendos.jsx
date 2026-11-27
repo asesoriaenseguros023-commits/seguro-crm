@@ -1,7 +1,7 @@
 import { useState, useEffect } from "react";
 import { supabase } from "../supabase.js";
 import { S, BLUE } from "../constants.js";
-import { fmt, fmtDate, today, mapInmueble, toInmuebleRow, mapArrendatario, mapPago, toPagoRow, mapArrendador, toArrendadorRow, mapCuentaCobro, toCuentaCobroRow, mapHistorial, toHistorialRow } from "../helpers.js";
+import { fmt, fmtDate, today, mapInmueble, toInmuebleRow, mapArrendatario, mapPago, toPagoRow, limpiarDescuentos, MAX_DESCUENTOS_PAGO, mapArrendador, toArrendadorRow, mapCuentaCobro, toCuentaCobroRow, mapHistorial, toHistorialRow } from "../helpers.js";
 import { generarComprobante, generarCuentaCobro, generarDocumentoFinalizacion, siguienteNumeroComprobante, calcularEstadoCuentaCobro, METODOS_LABEL } from "../pdfComprobante.js";
 import Icon from "../components/Icon.jsx";
 import Modal from "../components/Modal.jsx";
@@ -19,7 +19,7 @@ const TABS = [
 
 const INMUEBLE_INIT = { nombre: "", direccion: "", valorCanonBase: "", diaVencimientoPago: 5, activo: true, arrendatarioId: "", arrendadorId: "", tieneAdministracion: false, valorAdministracion: "", fechaInicioArriendo: "" };
 const ARRENDATARIO_INIT = { nombre: "", telefono: "", documento: "", inmuebleId: "", activo: true, fechaInicioArriendo: "" };
-const PAGO_INIT = { inmuebleId: "", arrendatarioId: "", fechaPago: today(), periodoInicio: "", periodoFin: "", valor: "", valorAdministracion: "", metodo: "efectivo", estado: "pagado" };
+const PAGO_INIT = { inmuebleId: "", arrendatarioId: "", fechaPago: today(), periodoInicio: "", periodoFin: "", valor: "", valorAdministracion: "", metodo: "efectivo", estado: "pagado", descuentos: [] };
 const ARRENDADOR_INIT = { nombre: "", documento: "", telefono: "", direccion: "", cuentaBancaria: "", responsableIva: false };
 
 // Las tablas de columnas fijas (grid) se aplastan en pantallas angostas —
@@ -704,6 +704,7 @@ const PagosTab = ({ pagos, inmuebles, arrendatarios, arrendadores, onAdd, onEdit
     setForm({
       inmuebleId: p.inmuebleId, arrendatarioId: p.arrendatarioId, fechaPago: p.fechaPago,
       periodoInicio: p.periodoInicio, periodoFin: p.periodoFin, valor: p.valor, valorAdministracion: p.valorAdministracion || "", metodo: p.metodo, estado: p.estado,
+      descuentos: (p.descuentos || []).map((d) => ({ monto: d.monto, concepto: d.concepto })),
     });
     setErrForm("");
     setShowForm(true);
@@ -752,10 +753,18 @@ const PagosTab = ({ pagos, inmuebles, arrendatarios, arrendadores, onAdd, onEdit
     );
     if (seCruza) { setErrForm("Ese período se cruza con un pago que ya está registrado para este arrendatario"); return; }
     if (!form.valor) { setErrForm("Escribe el valor"); return; }
+    const filasDescuento = form.descuentos || [];
+    for (let i = 0; i < filasDescuento.length; i++) {
+      const d = filasDescuento[i];
+      const tieneMonto = Number(d.monto) > 0;
+      const tieneConcepto = String(d.concepto || "").trim() !== "";
+      if (tieneMonto !== tieneConcepto) { setErrForm(`Descuento ${i + 1}: escribe el monto y el concepto, o quita la fila`); return; }
+    }
+    const descuentos = limpiarDescuentos(filasDescuento);
     setSaving(true);
     setErrForm("");
-    if (editItem) await onEdit({ id: editItem.id, ...form });
-    else await onAdd(form);
+    if (editItem) await onEdit({ id: editItem.id, ...form, descuentos, conservarDescuentos: (editItem.descuentos || []).length > 0 });
+    else await onAdd({ ...form, descuentos });
     setSaving(false);
     setShowForm(false);
     setEditItem(null);
@@ -830,6 +839,12 @@ const PagosTab = ({ pagos, inmuebles, arrendatarios, arrendadores, onAdd, onEdit
                 <span style={cardLabelS}>Medio de pago</span>
                 <span style={{ fontSize: 12.5 }}>{METODOS_LABEL[p.metodo] || p.metodo}</span>
               </div>
+              {(p.descuentos || []).map((d, k) => (
+                <div key={k} style={cardRowS}>
+                  <span style={cardLabelS}>Descuento</span>
+                  <span style={{ fontSize: 12.5, color: "#b45309" }}>{d.concepto}: −{fmt(d.monto)}</span>
+                </div>
+              ))}
               <div style={{ display: "flex", gap: 8, marginTop: 12, paddingTop: 10, borderTop: `1px solid ${BLUE.border}` }}>
                 <button style={{ ...S.btn("secondary"), flex: 1 }} onClick={() => generar(p)}>Generar</button>
                 <button style={S.btn("ghost")} onClick={() => abrirEditar(p)}><Icon name="edit" size={14} /></button>
@@ -855,7 +870,14 @@ const PagosTab = ({ pagos, inmuebles, arrendatarios, arrendadores, onAdd, onEdit
             <div>{nombreArr(p.arrendatarioId)}</div>
             <div style={{ fontSize: 12.5 }}>{fmtDate(p.fechaPago)}</div>
             <div style={{ fontSize: 12.5 }}>{fmtDate(p.periodoInicio)} – {fmtDate(p.periodoFin)}</div>
-            <div>{fmt(p.valor)}</div>
+            <div>
+              {fmt(p.valor)}
+              {(p.descuentos || []).length > 0 && (
+                <div style={{ fontSize: 11, color: "#b45309" }} title={p.descuentos.map((d) => `${d.concepto}: ${fmt(d.monto)}`).join(" · ")}>
+                  − desc. {fmt(p.descuentos.reduce((t, d) => t + (d.monto || 0), 0))}
+                </div>
+              )}
+            </div>
             <div>{METODOS_LABEL[p.metodo] || p.metodo}</div>
             <div style={{ display: "flex", gap: 4 }}>
               <button style={S.btn("secondary")} onClick={() => generar(p)}>Generar</button>
@@ -942,6 +964,59 @@ const PagosTab = ({ pagos, inmuebles, arrendatarios, arrendadores, onAdd, onEdit
             <div style={S.formGroup}>
               <label style={S.label}>De los cuales, administración</label>
               <input style={S.input} type="number" value={form.valorAdministracion} onChange={(e) => set("valorAdministracion", e.target.value)} placeholder="0" />
+            </div>
+          )}
+          <div style={{ ...S.formGroup, display: "flex", alignItems: "center", gap: 8 }}>
+            <input
+              type="checkbox"
+              id="conDescuento"
+              checked={(form.descuentos || []).length > 0}
+              onChange={(e) => set("descuentos", e.target.checked ? [{ monto: "", concepto: "" }] : [])}
+            />
+            <label htmlFor="conDescuento" style={{ ...S.label, marginBottom: 0 }}>Aplicar descuento</label>
+          </div>
+          {(form.descuentos || []).length > 0 && (
+            <div style={S.formGroup}>
+              {form.descuentos.map((d, i) => (
+                <div key={i} style={{ display: "grid", gridTemplateColumns: "1fr 1.6fr auto", gap: 10, alignItems: "end", marginBottom: 8 }}>
+                  <div>
+                    <label style={S.label}>{`Descuento ${i + 1} — monto`}</label>
+                    <input
+                      style={S.input}
+                      type="number"
+                      value={d.monto}
+                      placeholder="0"
+                      onChange={(e) => set("descuentos", form.descuentos.map((x, j) => (j === i ? { ...x, monto: e.target.value } : x)))}
+                    />
+                  </div>
+                  <div>
+                    <label style={S.label}>Concepto</label>
+                    <input
+                      style={S.input}
+                      type="text"
+                      value={d.concepto}
+                      placeholder="Ej. reparación, pronto pago…"
+                      onChange={(e) => set("descuentos", form.descuentos.map((x, j) => (j === i ? { ...x, concepto: e.target.value } : x)))}
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    style={{ ...S.btn("ghost"), color: "#dc2626", marginBottom: 2 }}
+                    title="Quitar este descuento"
+                    onClick={() => set("descuentos", form.descuentos.filter((_, j) => j !== i))}
+                  >
+                    <Icon name="trash" size={14} />
+                  </button>
+                </div>
+              ))}
+              {form.descuentos.length < MAX_DESCUENTOS_PAGO && (
+                <button type="button" style={S.btn("secondary")} onClick={() => set("descuentos", [...form.descuentos, { monto: "", concepto: "" }])}>
+                  <Icon name="plus" size={14} />Agregar otro descuento
+                </button>
+              )}
+              <div style={{ fontSize: 12, color: "#64748b", marginTop: 8 }}>
+                Total descuentos: {fmt(form.descuentos.reduce((t, d) => t + (Number(d.monto) || 0), 0))}
+              </div>
             </div>
           )}
           <div style={S.formGroup}>

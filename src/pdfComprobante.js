@@ -135,6 +135,10 @@ export function generarComprobante({ pago, inmueble, arrendatario, arrendador, n
   y += row(doc, marginX, y, contentW, "Medio de pago", METODOS_LABEL[pago.metodo] || pago.metodo);
   y += row(doc, marginX, y, contentW, "Fecha de pago", fmtFecha(pago.fechaPago));
   y += row(doc, marginX, y, contentW, "Estado", ESTADOS_PAGO_LABEL[pago.estado] || pago.estado);
+  // Descuentos aplicados a este pago (hasta 3), cada uno con su concepto.
+  (pago.descuentos || []).forEach((d) => {
+    y += row(doc, marginX, y, contentW, "Descuento", `${d.concepto}: -${fmtMoney(d.monto)}`);
+  });
   y += 2;
 
   dashedLine(doc, marginX, y, W - marginX);
