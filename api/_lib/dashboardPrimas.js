@@ -1,4 +1,5 @@
 import { fetchSheetValues, toNumber } from "./googleSheets.js";
+import { canonizarTomadores } from "./tomadorKey.js";
 
 // Mismas hojas que lee el artefacto "Pulso de Primas" — ver [[project-pulso-primas]].
 const FILE_2026 = "1JYZVhq_uefnQYDPgcbfqBs9E2lpZGCSdLUPVMRvYjnw";
@@ -101,15 +102,13 @@ const TOMADOR_ALIAS = {
   "monica melisa castellanos": "CASTELLANOS FLORIAN MONICA MELISSA",
 };
 
+// Cruce inteligente (2026-12-11): ademas de los alias de arriba (errores que
+// una regla no puede adivinar), todos los nombres se agrupan por una llave
+// canonica (sin puntos, tildes, comas ni sufijo legal SA/SAS/LTDA) -- ver
+// _lib/tomadorKey.js. Asi "FORESTAL CIMITARRA SA" y "FORESTAL CIMITARRA S.A."
+// son el mismo cliente sin necesitar un alias por cada variante.
 function normalizarTomadores(rows2026, rows2025) {
-  [...rows2026, ...rows2025].forEach((r) => {
-    if (!r.tomador) return;
-    if (r.tomador.indexOf(",") !== -1) {
-      r.tomador = r.tomador.replace(/,\s*/g, " ").replace(/\s+/g, " ").trim();
-    }
-    const key = r.tomador.trim().toLowerCase();
-    if (TOMADOR_ALIAS[key]) r.tomador = TOMADOR_ALIAS[key];
-  });
+  canonizarTomadores(rows2026, rows2025, TOMADOR_ALIAS);
 }
 
 export async function obtenerPrimas(client) {

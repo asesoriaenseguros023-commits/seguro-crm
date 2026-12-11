@@ -84,7 +84,12 @@ function monthlySeries(rows) {
 }
 function normTomador(t) { return (t || "").trim().toUpperCase(); }
 
-function nombreTokens(s) { return s.split(/\s+/).filter(Boolean); }
+// Palabras del nombre sin tildes ni puntos y con plurales unificados
+// ("BANDA" = "BANDAS"), para el cruce por palabras.
+function nombreTokens(s) {
+  return s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\./g, "").split(/[^A-Za-z0-9]+/).filter(Boolean)
+    .map((t) => { const u = t.toUpperCase(); return u.length > 4 && u.endsWith("S") ? u.slice(0, -1) : u; });
+}
 // true si TODAS las palabras de "cortas" aparecen en "largas" (subconjunto exacto de palabras)
 function esSubconjuntoDePalabras(cortas, largas) {
   const set = new Set(largas);
